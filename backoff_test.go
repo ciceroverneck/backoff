@@ -9,10 +9,18 @@ import (
 	"time"
 )
 
+type customPermanentError struct {
+	err error
+}
+
+func (c customPermanentError) Error() string   { return c.err.Error() }
+func (c customPermanentError) Permanent() bool { return true }
+func (c customPermanentError) Unwrap() error   { return c.err }
+
 func TestBackoff_Do(t *testing.T) {
 	ctx := context.Background()
 	type args struct {
-		fn Handle
+		fn func(context.Context) error
 	}
 	spectedErr := errors.New("teste")
 	tests := []struct {
@@ -26,6 +34,24 @@ func TestBackoff_Do(t *testing.T) {
 				fn: func(ctx context.Context) error {
 					fmt.Println("teste")
 					return Continue(spectedErr)
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "test Permanent",
+			args: args{
+				fn: func(ctx context.Context) error {
+					return Permanent(spectedErr)
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "test custom PermanentError",
+			args: args{
+				fn: func(ctx context.Context) error {
+					return customPermanentError{err: spectedErr}
 				},
 			},
 			wantErr: true,

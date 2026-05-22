@@ -21,7 +21,7 @@ func TestExponential(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.Exponential != test.want {
 			t.Errorf("BackoffSettings.Exponential = %v, want %v", got.Exponential, test.want)
 		}
@@ -45,7 +45,7 @@ func TestInterval(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.Interval != test.want {
 			t.Errorf("BackoffSettings.Interval = %v, want %v", got.Interval, test.want)
 		}
@@ -69,7 +69,7 @@ func TestMaxElapsedTime(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.MaxElapsedTime != test.want {
 			t.Errorf("BackoffSettings.MaxElapsedTime = %v, want %v", got.MaxElapsedTime, test.want)
 		}
@@ -93,7 +93,7 @@ func TestMaxInterval(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.MaxInterval != test.want {
 			t.Errorf("BackoffSettings.MaxInterval = %v, want %v", got.MaxInterval, test.want)
 		}
@@ -117,7 +117,7 @@ func TestMaxRetries(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.MaxRetries != test.want {
 			t.Errorf("BackoffSettings.MaxRetries = %v, want %v", got.MaxRetries, test.want)
 		}
@@ -141,7 +141,7 @@ func TestMultiplier(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.Multiplier != test.want {
 			t.Errorf("BackoffSettings.Multiplier = %v, want %v", got.Multiplier, test.want)
 		}
@@ -149,19 +149,14 @@ func TestMultiplier(t *testing.T) {
 }
 
 func TestNotify(t *testing.T) {
-	fn_cast := NotifyHandle(func(err error, duration time.Duration, count uint) {})
 	fn := func(err error, duration time.Duration, count uint) {}
 	tests := []struct {
 		opt  Option
-		want NotifyHandle
+		want func(error, time.Duration, uint)
 	}{
 		{
 			opt:  Notify(fn),
 			want: fn,
-		},
-		{
-			opt:  Notify(fn_cast),
-			want: fn_cast,
 		},
 		{
 			opt:  Notify(nil),
@@ -171,7 +166,7 @@ func TestNotify(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if reflect.ValueOf(got.Notify).Pointer() != reflect.ValueOf(test.want).Pointer() {
 			t.Errorf("BackoffSettings.Notify = %p, want %p", got.Notify, test.want)
 		}
@@ -199,7 +194,7 @@ func TestRandomizationFactor(t *testing.T) {
 
 	for _, test := range tests {
 		got := internal.BackoffSettings{}
-		test.opt(&got)
+		test.opt.apply(&got)
 		if got.RandomizationFactor != test.want {
 			t.Errorf("BackoffSettings.RandomizationFactor = %v, want %v", got.RandomizationFactor, test.want)
 		}

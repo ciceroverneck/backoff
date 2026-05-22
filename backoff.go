@@ -12,13 +12,20 @@ Simple example:
 			log.Println(count, next,  err)
 		}),
 	)
-	err := boff.Do(ctx, func(ctx) error {
+	err := boff.Do(ctx, func(ctx context.Context) error {
 		// if fail
 		return err
 		// if fail but not retry
-		return backoff.Continue(err)
+		return backoff.Permanent(err)
 		// if ok
 		return nil
+	})
+
+Example using generics to return a value:
+
+	val, err := backoff.Do(ctx, boff, func(ctx context.Context) (string, error) {
+		// perform operation that returns (string, error)
+		return "result", nil
 	})
 */
 package backoff
@@ -49,37 +56,56 @@ var (
 	ErrMaxElapsedTime = errors.New("maximum elapsed time reached")
 )
 
-// Handle is a function representing the operation to be retried.
-type Handle func(ctx context.Context) error
-
-// NotifyHandle is a callback function invoked on each failed retry attempt.
-type NotifyHandle func(err error, duration time.Duration, count uint)
-
-// Continue wraps an error to indicate that the backoff loop should stop and return this error immediately without further retries.
-func Continue(err error) error {
-	return &wrapContinueError{err: err}
+// PermanentError is an interface that errors can implement to indicate that
+// the retry loop should stop immediately and return this error.
+type PermanentError interface {
+	error
+	Permanent() bool
 }
 
-type wrapContinueError struct {
+// Permanent wraps an error to indicate that the retry loop should stop immediately.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &permanentError{err: err}
+}
+
+type permanentError struct {
 	err error
 }
 
-func (w *wrapContinueError) Error() string {
-	return w.err.Error()
+func (e *permanentError) Error() string {
+	return e.err.Error()
 }
 
-func (w *wrapContinueError) Unwrap() error {
-	return w.err
+func (e *permanentError) Unwrap() error {
+	return e.err
+}
+
+func (e *permanentError) Permanent() bool {
+	return true
+}
+
+// Continue wraps an error to indicate that the backoff loop should stop and return this error immediately without further retries.
+//
+// Deprecated: use Permanent instead.
+func Continue(err error) error {
+	return Permanent(err)
 }
 
 // Backoff manages the settings for exponential backoff retries.
-// A Backoff instance is read-only after creation and is safe for concurrent use by multiple goroutines.
-type Backoff struct {
+// A Backoff instance is safe for concurrent use by multiple goroutines.
+type Backoff interface {
+	Do(ctx context.Context, fn func(context.Context) error) error
+}
+
+type exponentialBackoff struct {
 	opts *internal.BackoffSettings
 }
 
 // New creates a new Backoff instance with the provided options.
-func New(opt ...Option) *Backoff {
+func New(opt ...Option) Backoff {
 	args := &internal.BackoffSettings{
 		MaxRetries:          defaultMaxRetries,
 		MaxElapsedTime:      defaultMaxElapsedTime,
@@ -89,15 +115,15 @@ func New(opt ...Option) *Backoff {
 		RandomizationFactor: defaultRandomizationFactor,
 	}
 	for _, setter := range opt {
-		setter(args)
+		setter.apply(args)
 	}
-	return &Backoff{
+	return &exponentialBackoff{
 		opts: args,
 	}
 }
 
 // Do executes the handler function within the backoff retry loop.
-func (b *Backoff) Do(ctx context.Context, fn Handle) error {
+func (b *exponentialBackoff) Do(ctx context.Context, fn func(context.Context) error) error {
 	var start = time.Now()
 	var currentInterval = b.opts.Interval
 	var count uint
@@ -107,9 +133,12 @@ func (b *Backoff) Do(ctx context.Context, fn Handle) error {
 		if err = fn(ctx); err == nil {
 			return nil
 		}
-		var errContinue *wrapContinueError
-		if errors.As(err, &errContinue) {
-			return errContinue.err
+		var permErr PermanentError
+		if errors.As(err, &permErr) && permErr.Permanent() {
+			if unwrapped := errors.Unwrap(err); unwrapped != nil {
+				return unwrapped
+			}
+			return err
 		}
 
 		count++
@@ -143,7 +172,7 @@ func (b *Backoff) Do(ctx context.Context, fn Handle) error {
 
 // Do is a package-level generic function that runs the provided operation within the backoff retry loop
 // and returns the value and error from the operation.
-func Do[T any](ctx context.Context, b *Backoff, fn func(ctx context.Context) (T, error)) (T, error) {
+func Do[T any](ctx context.Context, b Backoff, fn func(ctx context.Context) (T, error)) (T, error) {
 	var result T
 	err := b.Do(ctx, func(ctx context.Context) error {
 		var runErr error
