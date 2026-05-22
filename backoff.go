@@ -26,7 +26,8 @@ package backoff
 import (
 	"context"
 	"errors"
-	"math/rand"
+	"fmt"
+	"math/rand/v2"
 	"time"
 
 	"github.com/ciceroverneck/backoff/internal"
@@ -43,9 +44,9 @@ const (
 
 var (
 	// ErrMaxRetries is returned when the maximum number of retries is reached.
-	ErrMaxRetries = errors.New("")
+	ErrMaxRetries = errors.New("maximum retries reached")
 	// ErrMaxElapsedTime is returned when the maximum elapsed time is reached.
-	ErrMaxElapsedTime = errors.New("")
+	ErrMaxElapsedTime = errors.New("maximum elapsed time reached")
 )
 
 // Handle is a function representing the operation to be retried.
@@ -72,6 +73,7 @@ func (w *wrapContinueError) Unwrap() error {
 }
 
 // Backoff manages the settings for exponential backoff retries.
+// A Backoff instance is read-only after creation and is safe for concurrent use by multiple goroutines.
 type Backoff struct {
 	opts *internal.BackoffSettings
 }
@@ -112,10 +114,10 @@ func (b *Backoff) Do(ctx context.Context, fn Handle) error {
 
 		count++
 		if b.opts.MaxRetries != 0 && count >= b.opts.MaxRetries {
-			return ErrMaxRetries
+			return fmt.Errorf("%w: %w", ErrMaxRetries, err)
 		}
 		if b.opts.MaxElapsedTime != 0 && time.Since(start) > b.opts.MaxElapsedTime {
-			return ErrMaxElapsedTime
+			return fmt.Errorf("%w: %w", ErrMaxElapsedTime, err)
 		}
 
 		if float64(currentInterval) >= float64(b.opts.MaxInterval)/b.opts.Multiplier {
@@ -129,17 +131,34 @@ func (b *Backoff) Do(ctx context.Context, fn Handle) error {
 			b.opts.Notify(err, currentInterval, count)
 		}
 
+		timer := time.NewTimer(currentInterval)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
-		case <-time.After(currentInterval):
+		case <-timer.C:
 		}
 	}
+}
+
+// Do is a package-level generic function that runs the provided operation within the backoff retry loop
+// and returns the value and error from the operation.
+func Do[T any](ctx context.Context, b *Backoff, fn func(ctx context.Context) (T, error)) (T, error) {
+	var result T
+	err := b.Do(ctx, func(ctx context.Context) error {
+		var runErr error
+		result, runErr = fn(ctx)
+		return runErr
+	})
+	if err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func getRandomValueFromInterval(randomizationFactor float64, currentInterval time.Duration) time.Duration {
 	delta := randomizationFactor * float64(currentInterval)
 	minInterval := float64(currentInterval) - delta
 	maxInterval := float64(currentInterval) + delta
-	return time.Duration(minInterval + (rand.New(rand.NewSource(time.Now().UnixNano())).Float64() * (maxInterval - minInterval + 1)))
+	return time.Duration(minInterval + (rand.Float64() * (maxInterval - minInterval)))
 }

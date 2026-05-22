@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestBackoff_Do(t *testing.T) {
@@ -36,5 +38,73 @@ func TestBackoff_Do(t *testing.T) {
 				t.Errorf("Do() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestBackoff_ErrorWrapping(t *testing.T) {
+	ctx := context.Background()
+	underErr := errors.New("underlying network error")
+	b := New(MaxRetries(2), Interval(1*time.Millisecond))
+
+	err := b.Do(ctx, func(ctx context.Context) error {
+		return underErr
+	})
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !errors.Is(err, ErrMaxRetries) {
+		t.Errorf("expected error to be ErrMaxRetries, got %v", err)
+	}
+	if !errors.Is(err, underErr) {
+		t.Errorf("expected error to wrap underErr, got %v", err)
+	}
+}
+
+func TestBackoff_Concurrency(t *testing.T) {
+	ctx := context.Background()
+	b := New(MaxRetries(3), Interval(1*time.Millisecond))
+
+	const goroutines = 10
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+
+	for i := 0; i < goroutines; i++ {
+		go func() {
+			defer wg.Done()
+			var count int
+			err := b.Do(ctx, func(ctx context.Context) error {
+				count++
+				if count < 2 {
+					return errors.New("temporary error")
+				}
+				return nil
+			})
+			if err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestGenericDo(t *testing.T) {
+	ctx := context.Background()
+	b := New(MaxRetries(3), Interval(1*time.Millisecond))
+
+	var attempts int
+	val, err := Do(ctx, b, func(ctx context.Context) (string, error) {
+		attempts++
+		if attempts < 2 {
+			return "", errors.New("temp error")
+		}
+		return "success", nil
+	})
+
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if val != "success" {
+		t.Errorf("expected 'success', got %v", val)
 	}
 }
