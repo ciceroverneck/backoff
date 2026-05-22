@@ -1,0 +1,46 @@
+version: "2"
+
+run:
+  timeout: 5m
+  relative-path-mode: cfg
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - revive
+    - gosec
+    - gocritic
+    - misspell
+    - prealloc
+    - nilnil
+    - bodyclose
+    - unparam
+    - copyloopvar
+    - errorlint
+    - makezero
+    - noctx
+    - nakedret
+    - wastedassign
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    revive:
+      rules:
+        - name: exported
+          severity: warning
+    gosec:
+      excludes:
+        - G404 # Allow math/rand for jitter backoff

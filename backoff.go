@@ -1,5 +1,4 @@
 /*
-
 Package backoff implements a simple exponential backoff algorithms for retrying operations.
 
 Use Do function for retrying operations that may fail.
@@ -30,7 +29,7 @@ import (
 	"math/rand"
 	"time"
 
-	"ciceroverneck.dev/backoff/internal"
+	"github.com/ciceroverneck/backoff/internal"
 )
 
 const (
@@ -43,14 +42,19 @@ const (
 )
 
 var (
-	ErrMaxRetries     = errors.New("")
+	// ErrMaxRetries is returned when the maximum number of retries is reached.
+	ErrMaxRetries = errors.New("")
+	// ErrMaxElapsedTime is returned when the maximum elapsed time is reached.
 	ErrMaxElapsedTime = errors.New("")
 )
 
-
+// Handle is a function representing the operation to be retried.
 type Handle func(ctx context.Context) error
+
+// NotifyHandle is a callback function invoked on each failed retry attempt.
 type NotifyHandle func(err error, duration time.Duration, count uint)
 
+// Continue wraps an error to indicate that the backoff loop should stop and return this error immediately without further retries.
 func Continue(err error) error {
 	return &wrapContinueError{err: err}
 }
@@ -59,17 +63,20 @@ type wrapContinueError struct {
 	err error
 }
 
-func (this *wrapContinueError) Error() string {
-	return this.err.Error()
-}
-func (this *wrapContinueError) Unwrap() error {
-	return this.err
+func (w *wrapContinueError) Error() string {
+	return w.err.Error()
 }
 
+func (w *wrapContinueError) Unwrap() error {
+	return w.err
+}
+
+// Backoff manages the settings for exponential backoff retries.
 type Backoff struct {
 	opts *internal.BackoffSettings
 }
 
+// New creates a new Backoff instance with the provided options.
 func New(opt ...Option) *Backoff {
 	args := &internal.BackoffSettings{
 		MaxRetries:          defaultMaxRetries,
@@ -87,12 +94,12 @@ func New(opt ...Option) *Backoff {
 	}
 }
 
-func (this *Backoff) Do(ctx context.Context, fn Handle) error {
+// Do executes the handler function within the backoff retry loop.
+func (b *Backoff) Do(ctx context.Context, fn Handle) error {
 	var start = time.Now()
-	var currentInterval = this.opts.Interval
+	var currentInterval = b.opts.Interval
 	var count uint
 	var err error
-	var errs []error
 
 	for {
 		if err = fn(ctx); err == nil {
@@ -104,26 +111,23 @@ func (this *Backoff) Do(ctx context.Context, fn Handle) error {
 		}
 
 		count++
-		if this.opts.MaxRetries != 0 && count >= this.opts.MaxRetries {
+		if b.opts.MaxRetries != 0 && count >= b.opts.MaxRetries {
 			return ErrMaxRetries
 		}
-		if this.opts.MaxElapsedTime != 0 && time.Now().Sub(start) > this.opts.MaxElapsedTime {
+		if b.opts.MaxElapsedTime != 0 && time.Since(start) > b.opts.MaxElapsedTime {
 			return ErrMaxElapsedTime
 		}
 
-		if float64(currentInterval) >= float64(this.opts.MaxInterval)/this.opts.Multiplier {
-			currentInterval = this.opts.MaxInterval
-		} else {
-			if this.opts.Exponential {
-				currentInterval = time.Duration(float64(currentInterval) * this.opts.Multiplier)
-			}
+		if float64(currentInterval) >= float64(b.opts.MaxInterval)/b.opts.Multiplier {
+			currentInterval = b.opts.MaxInterval
+		} else if b.opts.Exponential {
+			currentInterval = time.Duration(float64(currentInterval) * b.opts.Multiplier)
 		}
-		currentInterval = getRandomValueFromInterval(this.opts.RandomizationFactor, currentInterval)
+		currentInterval = getRandomValueFromInterval(b.opts.RandomizationFactor, currentInterval)
 
-		if this.opts.Notify != nil {
-			this.opts.Notify(err, currentInterval, count)
+		if b.opts.Notify != nil {
+			b.opts.Notify(err, currentInterval, count)
 		}
-		errs = append(errs, err)
 
 		select {
 		case <-ctx.Done():

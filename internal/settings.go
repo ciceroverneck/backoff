@@ -2,6 +2,7 @@ package internal
 
 import "time"
 
+// BackoffSettings holds the configuration parameters for the Backoff runner.
 type BackoffSettings struct {
 	MaxRetries          uint
 	Exponential         bool

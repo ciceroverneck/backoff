@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ciceroverneck.dev/backoff/internal"
+	"github.com/ciceroverneck/backoff/internal"
 )
 
 func TestExponential(t *testing.T) {

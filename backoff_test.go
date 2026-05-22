@@ -32,7 +32,7 @@ func TestBackoff_Do(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			this := New(Exponential(), MaxRetries(3))
-			if err := this.Do(ctx, tt.args.fn); (err != nil) && err != spectedErr {
+			if err := this.Do(ctx, tt.args.fn); (err != nil) && !errors.Is(err, spectedErr) {
 				t.Errorf("Do() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
