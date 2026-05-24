@@ -134,3 +134,28 @@ func TestGenericDo(t *testing.T) {
 		t.Errorf("expected 'success', got %v", val)
 	}
 }
+
+func TestBackoff_MaxAttempts(t *testing.T) {
+	ctx := context.Background()
+	underErr := errors.New("underlying transient error")
+	b := New(MaxAttempts(3), Interval(1*time.Millisecond))
+
+	var attempts int
+	err := b.Do(ctx, func(ctx context.Context) error {
+		attempts++
+		return underErr
+	})
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !errors.Is(err, ErrMaxRetries) {
+		t.Errorf("expected error to be ErrMaxRetries, got %v", err)
+	}
+	if !errors.Is(err, underErr) {
+		t.Errorf("expected error to wrap underErr, got %v", err)
+	}
+	if attempts != 3 {
+		t.Errorf("expected exactly 3 attempts, got %d", attempts)
+	}
+}

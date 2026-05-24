@@ -3,6 +3,7 @@ package backofftest
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/ciceroverneck/backoff"
@@ -172,4 +173,33 @@ func TestMockHelpers(t *testing.T) {
 			t.Errorf("expected 1 recorded call, got %d", len(mock.Calls()))
 		}
 	})
+}
+
+func TestMock_Concurrency(t *testing.T) {
+	ctx := context.Background()
+	mock := NewMock(nil)
+
+	const goroutines = 20
+	const callsPerGoroutine = 50
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+
+	for i := 0; i < goroutines; i++ {
+		go func() {
+			defer wg.Done()
+			for j := 0; j < callsPerGoroutine; j++ {
+				_ = mock.Do(ctx, func(ctx context.Context) error {
+					return nil
+				})
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	expectedCalls := goroutines * callsPerGoroutine
+	recordedCalls := len(mock.Calls())
+	if recordedCalls != expectedCalls {
+		t.Errorf("expected %d recorded calls, got %d", expectedCalls, recordedCalls)
+	}
 }

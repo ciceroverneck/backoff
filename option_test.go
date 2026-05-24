@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/ciceroverneck/backoff/internal"
 )
 
 func TestExponential(t *testing.T) {
@@ -20,10 +18,10 @@ func TestExponential(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.Exponential != test.want {
-			t.Errorf("BackoffSettings.Exponential = %v, want %v", got.Exponential, test.want)
+		if got.exponential != test.want {
+			t.Errorf("backoffSettings.exponential = %v, want %v", got.exponential, test.want)
 		}
 	}
 }
@@ -41,13 +39,17 @@ func TestInterval(t *testing.T) {
 			opt:  Interval(time.Second),
 			want: time.Second,
 		},
+		{
+			opt:  Interval(-time.Second),
+			want: 0,
+		},
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.Interval != test.want {
-			t.Errorf("BackoffSettings.Interval = %v, want %v", got.Interval, test.want)
+		if got.interval != test.want {
+			t.Errorf("backoffSettings.interval = %v, want %v", got.interval, test.want)
 		}
 	}
 }
@@ -65,13 +67,17 @@ func TestMaxElapsedTime(t *testing.T) {
 			opt:  MaxElapsedTime(time.Second),
 			want: time.Second,
 		},
+		{
+			opt:  MaxElapsedTime(-time.Second),
+			want: 0,
+		},
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.MaxElapsedTime != test.want {
-			t.Errorf("BackoffSettings.MaxElapsedTime = %v, want %v", got.MaxElapsedTime, test.want)
+		if got.maxElapsedTime != test.want {
+			t.Errorf("backoffSettings.maxElapsedTime = %v, want %v", got.maxElapsedTime, test.want)
 		}
 	}
 }
@@ -89,13 +95,17 @@ func TestMaxInterval(t *testing.T) {
 			opt:  MaxInterval(time.Second),
 			want: time.Second,
 		},
+		{
+			opt:  MaxInterval(-time.Second),
+			want: 0,
+		},
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.MaxInterval != test.want {
-			t.Errorf("BackoffSettings.MaxInterval = %v, want %v", got.MaxInterval, test.want)
+		if got.maxInterval != test.want {
+			t.Errorf("backoffSettings.maxInterval = %v, want %v", got.maxInterval, test.want)
 		}
 	}
 }
@@ -116,10 +126,34 @@ func TestMaxRetries(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.MaxRetries != test.want {
-			t.Errorf("BackoffSettings.MaxRetries = %v, want %v", got.MaxRetries, test.want)
+		if got.maxRetries != test.want {
+			t.Errorf("backoffSettings.maxRetries = %v, want %v", got.maxRetries, test.want)
+		}
+	}
+}
+
+func TestMaxAttempts(t *testing.T) {
+	tests := []struct {
+		opt  Option
+		want uint
+	}{
+		{
+			opt:  MaxAttempts(10),
+			want: 10,
+		},
+		{
+			opt:  MaxAttempts(2220),
+			want: 2220,
+		},
+	}
+
+	for _, test := range tests {
+		got := backoffSettings{}
+		test.opt.apply(&got)
+		if got.maxAttempts != test.want {
+			t.Errorf("backoffSettings.maxAttempts = %v, want %v", got.maxAttempts, test.want)
 		}
 	}
 }
@@ -137,13 +171,17 @@ func TestMultiplier(t *testing.T) {
 			opt:  Multiplier(2.220),
 			want: 2.220,
 		},
+		{
+			opt:  Multiplier(0.5),
+			want: 1.0,
+		},
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.Multiplier != test.want {
-			t.Errorf("BackoffSettings.Multiplier = %v, want %v", got.Multiplier, test.want)
+		if got.multiplier != test.want {
+			t.Errorf("backoffSettings.multiplier = %v, want %v", got.multiplier, test.want)
 		}
 	}
 }
@@ -165,10 +203,10 @@ func TestNotify(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if reflect.ValueOf(got.Notify).Pointer() != reflect.ValueOf(test.want).Pointer() {
-			t.Errorf("BackoffSettings.Notify = %p, want %p", got.Notify, test.want)
+		if reflect.ValueOf(got.notify).Pointer() != reflect.ValueOf(test.want).Pointer() {
+			t.Errorf("backoffSettings.notify = %p, want %p", got.notify, test.want)
 		}
 	}
 }
@@ -180,11 +218,11 @@ func TestRandomizationFactor(t *testing.T) {
 	}{
 		{
 			opt:  RandomizationFactor(22.22),
-			want: 22.22,
+			want: 1.0,
 		},
 		{
-			opt:  RandomizationFactor(1),
-			want: 1,
+			opt:  RandomizationFactor(-0.5),
+			want: 0.0,
 		},
 		{
 			opt:  RandomizationFactor(0.5),
@@ -193,10 +231,10 @@ func TestRandomizationFactor(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		got := internal.BackoffSettings{}
+		got := backoffSettings{}
 		test.opt.apply(&got)
-		if got.RandomizationFactor != test.want {
-			t.Errorf("BackoffSettings.RandomizationFactor = %v, want %v", got.RandomizationFactor, test.want)
+		if got.randomizationFactor != test.want {
+			t.Errorf("backoffSettings.randomizationFactor = %v, want %v", got.randomizationFactor, test.want)
 		}
 	}
 }

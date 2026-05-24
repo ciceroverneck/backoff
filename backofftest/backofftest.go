@@ -33,6 +33,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/ciceroverneck/backoff"
 )
@@ -45,6 +46,7 @@ type Mock interface {
 }
 
 type mock struct {
+	mu     sync.RWMutex
 	doFunc func(ctx context.Context, fn func(context.Context) error) error
 	calls  []func(context.Context) error
 }
@@ -58,7 +60,10 @@ func NewMock(doFunc func(ctx context.Context, fn func(context.Context) error) er
 }
 
 func (m *mock) Do(ctx context.Context, fn func(context.Context) error) error {
+	m.mu.Lock()
 	m.calls = append(m.calls, fn)
+	m.mu.Unlock()
+
 	if m.doFunc != nil {
 		return m.doFunc(ctx, fn)
 	}
@@ -74,7 +79,12 @@ func (m *mock) Do(ctx context.Context, fn func(context.Context) error) error {
 }
 
 func (m *mock) Calls() []func(context.Context) error {
-	return m.calls
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	calls := make([]func(context.Context) error, len(m.calls))
+	copy(calls, m.calls)
+	return calls
 }
 
 type zero struct{}

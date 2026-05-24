@@ -42,7 +42,7 @@ func main() {
 	// Configure a backoff mechanism
 	boff := backoff.New(
 		backoff.Exponential(),
-		backoff.MaxRetries(5),
+		backoff.MaxAttempts(5),
 		backoff.Interval(200 * time.Millisecond),
 		backoff.Notify(func(err error, next time.Duration, count uint) {
 			log.Printf("Attempt %d failed: %v. Retrying in %v...", count, err, next)

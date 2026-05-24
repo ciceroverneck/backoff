@@ -1,5 +1,5 @@
 /*
-Package backoff implements a simple exponential backoff algorithms for retrying operations.
+Package backoff implements a simple exponential backoff algorithm for retrying operations.
 
 Use Do function for retrying operations that may fail.
 
@@ -7,18 +7,17 @@ Simple example:
 
 	boff := backoff.New(
 		backoff.Exponential(),
-		backoff.MaxRetries(30),
+		backoff.MaxAttempts(5),
 		backoff.Notify(func(err error, next time.Duration, count uint) {
-			log.Println(count, next,  err)
+			log.Println(count, next, err)
 		}),
 	)
 	err := boff.Do(ctx, func(ctx context.Context) error {
-		// if fail
+		err := performAction()
+		if isUnrecoverable(err) {
+			return backoff.Permanent(err)
+		}
 		return err
-		// if fail but not retry
-		return backoff.Permanent(err)
-		// if ok
-		return nil
 	})
 
 Example using generics to return a value:
@@ -36,8 +35,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"time"
-
-	"github.com/ciceroverneck/backoff/internal"
 )
 
 const (
@@ -100,19 +97,32 @@ type Backoff interface {
 	Do(ctx context.Context, fn func(context.Context) error) error
 }
 
+type backoffSettings struct {
+	maxRetries          uint
+	maxAttempts         uint
+	exponential         bool
+	notify              func(err error, duration time.Duration, count uint)
+	multiplier          float64
+	randomizationFactor float64
+	maxElapsedTime      time.Duration
+	interval            time.Duration
+	maxInterval         time.Duration
+}
+
 type exponentialBackoff struct {
-	opts *internal.BackoffSettings
+	opts *backoffSettings
 }
 
 // New creates a new Backoff instance with the provided options.
 func New(opt ...Option) Backoff {
-	args := &internal.BackoffSettings{
-		MaxRetries:          defaultMaxRetries,
-		MaxElapsedTime:      defaultMaxElapsedTime,
-		Multiplier:          defaultMultiplier,
-		Interval:            defaultInterval,
-		MaxInterval:         defaultMaxInterval,
-		RandomizationFactor: defaultRandomizationFactor,
+	args := &backoffSettings{
+		maxRetries:          defaultMaxRetries,
+		maxAttempts:         0,
+		maxElapsedTime:      defaultMaxElapsedTime,
+		multiplier:          defaultMultiplier,
+		interval:            defaultInterval,
+		maxInterval:         defaultMaxInterval,
+		randomizationFactor: defaultRandomizationFactor,
 	}
 	for _, setter := range opt {
 		setter.apply(args)
@@ -125,9 +135,16 @@ func New(opt ...Option) Backoff {
 // Do executes the handler function within the backoff retry loop.
 func (b *exponentialBackoff) Do(ctx context.Context, fn func(context.Context) error) error {
 	var start = time.Now()
-	var currentInterval = b.opts.Interval
+	var currentInterval = b.opts.interval
 	var count uint
 	var err error
+
+	var maxAttempts = b.opts.maxAttempts
+	if maxAttempts == 0 && b.opts.maxRetries != 0 {
+		maxAttempts = b.opts.maxRetries
+	}
+
+	var timer *time.Timer
 
 	for {
 		if err = fn(ctx); err == nil {
@@ -135,37 +152,46 @@ func (b *exponentialBackoff) Do(ctx context.Context, fn func(context.Context) er
 		}
 		var permErr PermanentError
 		if errors.As(err, &permErr) && permErr.Permanent() {
-			if unwrapped := errors.Unwrap(err); unwrapped != nil {
-				return unwrapped
+			var wrapper *permanentError
+			if errors.As(err, &wrapper) {
+				return wrapper.err
 			}
 			return err
 		}
 
 		count++
-		if b.opts.MaxRetries != 0 && count >= b.opts.MaxRetries {
+		if maxAttempts != 0 && count >= maxAttempts {
 			return fmt.Errorf("%w: %w", ErrMaxRetries, err)
 		}
-		if b.opts.MaxElapsedTime != 0 && time.Since(start) > b.opts.MaxElapsedTime {
+		if b.opts.maxElapsedTime != 0 && time.Since(start) > b.opts.maxElapsedTime {
 			return fmt.Errorf("%w: %w", ErrMaxElapsedTime, err)
 		}
 
-		if float64(currentInterval) >= float64(b.opts.MaxInterval)/b.opts.Multiplier {
-			currentInterval = b.opts.MaxInterval
-		} else if b.opts.Exponential {
-			currentInterval = time.Duration(float64(currentInterval) * b.opts.Multiplier)
-		}
-		currentInterval = getRandomValueFromInterval(b.opts.RandomizationFactor, currentInterval)
+		sleepInterval := getRandomValueFromInterval(b.opts.randomizationFactor, currentInterval)
 
-		if b.opts.Notify != nil {
-			b.opts.Notify(err, currentInterval, count)
+		if b.opts.notify != nil {
+			b.opts.notify(err, sleepInterval, count)
 		}
 
-		timer := time.NewTimer(currentInterval)
+		if timer == nil {
+			timer = time.NewTimer(sleepInterval)
+		} else {
+			timer.Reset(sleepInterval)
+		}
+
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
+		}
+
+		if b.opts.exponential {
+			if float64(currentInterval) >= float64(b.opts.maxInterval)/b.opts.multiplier {
+				currentInterval = b.opts.maxInterval
+			} else {
+				currentInterval = time.Duration(float64(currentInterval) * b.opts.multiplier)
+			}
 		}
 	}
 }
@@ -186,6 +212,9 @@ func Do[T any](ctx context.Context, b Backoff, fn func(ctx context.Context) (T, 
 }
 
 func getRandomValueFromInterval(randomizationFactor float64, currentInterval time.Duration) time.Duration {
+	if randomizationFactor <= 0 {
+		return currentInterval
+	}
 	delta := randomizationFactor * float64(currentInterval)
 	minInterval := float64(currentInterval) - delta
 	maxInterval := float64(currentInterval) + delta
